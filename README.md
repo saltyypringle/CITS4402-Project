@@ -1,8 +1,9 @@
 # CITS4402-Project
 
-Project Structure
+## Project Structure
+```text
 CITS4402-Project/
-├─ data/                        # input images for testing
+├─ data/                        # input images for testing  
 │  ├─ sample_images/                # 10 sample images provided
 │  └─ test_images/                  # additional images found
 ├─ models/                  # pretrained model files (maybe)
