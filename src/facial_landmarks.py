@@ -32,7 +32,7 @@ def add_padding_to_face_box(face_box, img_shape, padding_ratio=0.25):
     return x1, y1, x2, y2
 
 
-def detect_landmarks_for_face(rgb_img, face_box)
+def detect_landmarks_for_face(rgb_img, face_box):
     # detects right eye centre, left eye centre and nose tip
     x1, y1, x2, y2 = add_padding_to_face_box(face_box, rgb_img.shape)
 
