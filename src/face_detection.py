@@ -1,20 +1,17 @@
 import cv2
 import numpy as np
+import mediapipe as mp
 
 
 def create_skin_mask(rgb_img):
     # create a binary skin mask with HSV colour thresholding
-    # this will help detect skin coloured pixels in the box
     hsv = cv2.cvtColor(rgb_img, cv2.COLOR_RGB2HSV)
 
-    # general HSV range for skin tones
-    # mightt need tweaking for lighting
     lower_skin = np.array([0, 20, 40], dtype=np.uint8)
     upper_skin = np.array([35, 255, 255], dtype=np.uint8)
 
     mask = cv2.inRange(hsv, lower_skin, upper_skin)
 
-    # removes the small noise and fills gaps
     kernel = np.ones((5, 5), np.uint8)
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
@@ -22,48 +19,154 @@ def create_skin_mask(rgb_img):
     return mask
 
 
-def detect_faces(rgb_img, use_skin_filter=True):
-    # detects faces using OpenCV's Haar cascade detector
-    # returns a list of face boxes as (x,y,w,h)
+def skin_ratio_in_box(skin_mask, box):
+    x, y, w, h = box
+    face_mask = skin_mask[y:y + h, x:x + w]
 
+    if face_mask.size == 0:
+        return 0
+
+    return np.count_nonzero(face_mask) / face_mask.size
+
+
+def detect_faces_haar(rgb_img):
     gray = cv2.cvtColor(rgb_img, cv2.COLOR_RGB2GRAY)
+
+    # improve contrast a bit before Haar detection
+    gray = cv2.equalizeHist(gray)
 
     face_cascade = cv2.CascadeClassifier(
         cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
     )
 
-    detected_faces = face_cascade.detectMultiScale(
+    faces = face_cascade.detectMultiScale(
         gray,
-        scaleFactor=1.1,
-        minNeighbors=5,
-        minSize=(40, 40)
+        scaleFactor=1.05,
+        minNeighbors=4,
+        minSize=(35, 35)
     )
 
-    if not use_skin_filter:
-        return list(detected_faces)
+    return [(int(x), int(y), int(w), int(h)) for (x, y, w, h) in faces]
 
+
+def detect_faces_mediapipe(rgb_img):
+    img_h, img_w = rgb_img.shape[:2]
+    boxes = []
+
+    mp_face_detection = mp.solutions.face_detection
+
+    with mp_face_detection.FaceDetection(
+        model_selection=1,
+        min_detection_confidence=0.65
+    ) as face_detection:
+
+        results = face_detection.process(rgb_img)
+
+        if not results.detections:
+            return boxes
+
+        for detection in results.detections:
+            bbox = detection.location_data.relative_bounding_box
+
+            x = int(bbox.xmin * img_w)
+            y = int(bbox.ymin * img_h)
+            w = int(bbox.width * img_w)
+            h = int(bbox.height * img_h)
+
+            # clamp box to image boundaries
+            x = max(0, x)
+            y = max(0, y)
+            w = min(w, img_w - x)
+            h = min(h, img_h - y)
+
+            if w > 25 and h > 25:
+                boxes.append((x, y, w, h))
+
+    return boxes
+
+
+def box_iou(box_a, box_b):
+    ax, ay, aw, ah = box_a
+    bx, by, bw, bh = box_b
+
+    ax2, ay2 = ax + aw, ay + ah
+    bx2, by2 = bx + bw, by + bh
+
+    inter_x1 = max(ax, bx)
+    inter_y1 = max(ay, by)
+    inter_x2 = min(ax2, bx2)
+    inter_y2 = min(ay2, by2)
+
+    inter_w = max(0, inter_x2 - inter_x1)
+    inter_h = max(0, inter_y2 - inter_y1)
+
+    intersection = inter_w * inter_h
+    union = aw * ah + bw * bh - intersection
+
+    if union == 0:
+        return 0
+
+    return intersection / union
+
+
+def merge_duplicate_boxes(boxes, iou_threshold=0.30):
+    # sort larger boxes first
+    boxes = sorted(boxes, key=lambda b: b[2] * b[3], reverse=True)
+
+    merged = []
+
+    for box in boxes:
+        duplicate = False
+
+        for kept_box in merged:
+            if box_iou(box, kept_box) > iou_threshold:
+                duplicate = True
+                break
+
+        if not duplicate:
+            merged.append(box)
+
+    return merged
+
+
+def filter_faces_with_skin(rgb_img, boxes):
     skin_mask = create_skin_mask(rgb_img)
     valid_faces = []
 
-    for (x, y, w, h) in detected_faces:
-        face_mask = skin_mask[y:y + h, x:x + w]
+    for box in boxes:
+        x, y, w, h = box
 
-        if face_mask.size == 0:
+        # remove very weird shapes
+        aspect_ratio = w / h
+        if aspect_ratio < 0.55 or aspect_ratio > 1.60:
             continue
 
-        skin_ratio = np.count_nonzero(face_mask) / face_mask.size
+        skin_ratio = skin_ratio_in_box(skin_mask, box)
 
-        # post-processing filter
-        # if this is too strict, reduce to 0.05
-        # if it allows false positives, increase to 0.15 or 0.20
-        if skin_ratio > 0.10:
-            valid_faces.append((x, y, w, h))
+        # keep this low because lighting and makeup can make skin thresholding unreliable
+        if skin_ratio > 0.03:
+            valid_faces.append(box)
 
     return valid_faces
 
 
+def detect_faces(rgb_img, use_skin_filter=True):
+    # combine two detectors to reduce missed faces
+    haar_faces = detect_faces_haar(rgb_img)
+    mediapipe_faces = detect_faces_mediapipe(rgb_img)
+
+    all_faces = haar_faces + mediapipe_faces
+    merged_faces = merge_duplicate_boxes(all_faces)
+
+    if use_skin_filter:
+        merged_faces = filter_faces_with_skin(rgb_img, merged_faces)
+
+    # expected 1 to 4 faces, so keep the largest 4 if extra boxes appear
+    merged_faces = sorted(merged_faces, key=lambda b: b[2] * b[3], reverse=True)
+    return merged_faces[:4]
+
+
 def draw_face_boxes(rgb_img, faces):
-    # draws a green box around a detected face
     output = rgb_img.copy()
 
     for (x, y, w, h) in faces:
@@ -79,7 +182,6 @@ def draw_face_boxes(rgb_img, faces):
 
 
 def process_face_detection(rgb_img):
-    # detects faces, applies skin colour filtering, and draws boxes
     faces = detect_faces(rgb_img, use_skin_filter=True)
     output = draw_face_boxes(rgb_img, faces)
 

@@ -91,13 +91,51 @@ def detect_landmarks(rgb_img, faces):
     for face_box in faces:
         landmarks = detect_landmarks_for_face(rgb_img, face_box)
 
-        if landmarks is not None:
+        if landmarks is not None and is_valid_landmark_geometry(face_box, landmarks):
             all_landmarks.append({
                 "face_box": face_box,
                 "landmarks": landmarks
             })
 
     return all_landmarks
+
+def is_valid_landmark_geometry(face_box, landmarks):
+    # checks whether the detected landmarks look like a real face
+    x, y, w, h = face_box
+
+    right_eye = landmarks["right_eye"]
+    left_eye = landmarks["left_eye"]
+    nose_tip = landmarks["nose_tip"]
+
+    rx, ry = right_eye
+    lx, ly = left_eye
+    nx, ny = nose_tip
+
+    # all landmarks should be roughly inside the detected face box
+    for px, py in [right_eye, left_eye, nose_tip]:
+        if not (x <= px <= x + w and y <= py <= y + h):
+            return False
+
+    # eyes should be roughly on the same horizontal level
+    eye_y_diff = abs(ry - ly)
+    if eye_y_diff > h * 0.25:
+        return False
+
+    # eyes should be far enough apart, but not super far
+    eye_distance = abs(lx - rx)
+    if eye_distance < w * 0.20 or eye_distance > w * 0.80:
+        return False
+
+    # nose should be below the average eye level
+    avg_eye_y = (ry + ly) / 2
+    if ny <= avg_eye_y:
+        return False
+
+    # nose should not be too low
+    if ny > y + h * 0.90:
+        return False
+
+    return True
 
 
 def draw_landmarks(rgb_img, landmarks_list):

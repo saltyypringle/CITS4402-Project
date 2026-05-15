@@ -225,11 +225,25 @@ class FaceProjectGUI:
         # question 3 - landmark detection
         landmarks_list = detect_landmarks(rgb_img, faces)
 
-        # draw landmarks on top of the face detection output
-        processed_img = draw_landmarks(detected_img, landmarks_list)
+        # only keep boxes where landmarks were valid
+        confirmed_faces = [item["face_box"] for item in landmarks_list]
+
+        processed_img = rgb_img.copy()
+
+        for (x, y, w, h) in confirmed_faces:
+            cv2.rectangle(
+                processed_img,
+                (x, y),
+                (x + w, y + h),
+                (0, 255, 0),
+                2
+            )
+
+        processed_img = draw_landmarks(processed_img, landmarks_list)
 
         summary = (
-            f"Single image found {len(faces)} face(s). "
+            f"Single image found {len(confirmed_faces)} confirmed face(s). "
+            f"Initial detections: {len(faces)}. "
             f"Landmarks detected for {len(landmarks_list)} face(s)."
         )
 
