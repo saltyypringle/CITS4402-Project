@@ -6,6 +6,7 @@ from tkinter import filedialog, messagebox
 from PIL import Image, ImageTk
 
 from src.face_detection import process_face_detection
+from src.facial_landmarks import detect_landmarks, draw_landmarks
 
 CANVAS_WIDTH = 500
 CANVAS_HEIGHT = 380
@@ -218,8 +219,20 @@ class FaceProjectGUI:
         self.write_message("", "divider")
 
     def process_single_image(self, rgb_img):
-        processed_img, faces = process_face_detection(rgb_img)
-        summary = f"Single image found {len(faces)} face(s)."
+        # question 2 - face detection
+        detected_img, faces = process_face_detection(rgb_img)
+
+        # question 3 - landmark detection
+        landmarks_list = detect_landmarks(rgb_img, faces)
+
+        # draw landmarks on top of the face detection output
+        processed_img = draw_landmarks(detected_img, landmarks_list)
+
+        summary = (
+            f"Single image found {len(faces)} face(s). "
+            f"Landmarks detected for {len(landmarks_list)} face(s)."
+        )
+
         return processed_img, summary
 
     # PLACEHOLDERS
