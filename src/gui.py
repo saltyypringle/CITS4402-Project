@@ -5,6 +5,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 from PIL import Image, ImageTk
 
+from src.face_alignment import detect_aligned, draw_aligned
 from src.face_detection import process_face_detection
 from src.facial_landmarks import detect_landmarks, draw_landmarks
 
@@ -225,6 +226,9 @@ class FaceProjectGUI:
         # question 3 - landmark detection
         landmarks_list = detect_landmarks(rgb_img, faces)
 
+        # question 4 - alignment and display
+        aligned_list = detect_aligned(rgb_img, landmarks_list)
+
         # only keep boxes where landmarks were valid
         confirmed_faces = [item["face_box"] for item in landmarks_list]
 
@@ -240,6 +244,8 @@ class FaceProjectGUI:
             )
 
         processed_img = draw_landmarks(processed_img, landmarks_list)
+
+        processed_img = draw_aligned(processed_img, aligned_list)
 
         summary = (
             f"Single image found {len(confirmed_faces)} confirmed face(s). "
