@@ -1,17 +1,13 @@
-# 1. Graphical User Interface along with project report [10 marks]: Make a GUI that should display the
-# input image on the left and the output image on the right. It should also display messages for
-# processing time and the results. The GUI must have two buttons
-# a. Button A (Single Image): Press to select and load an image. It should also display the image
-# in GUI and then automatically process it and display the result (step 4) in the GUI too.
-# b. Button B (Bulk Processing): Press to select a folder that contains input images for bulk
-# processing. It should load and process the images one by one and save the results in a subfolder and display the identity clustering results on the GUI (step 5). 
-
 import os
 import time
 import cv2
 import tkinter as tk
 from tkinter import filedialog, messagebox
 from PIL import Image, ImageTk
+
+from src.face_alignment import detect_aligned, draw_aligned
+from src.face_detection import process_face_detection
+from src.facial_landmarks import detect_landmarks, draw_landmarks
 
 CANVAS_WIDTH = 500
 CANVAS_HEIGHT = 380
@@ -199,7 +195,7 @@ class FaceProjectGUI:
 
         # placeholder processing
         start_time = time.time()
-        processed_rgb, summary_message = self.process_single_image_placeholder(rgb)
+        processed_rgb, summary_message = self.process_single_image(rgb)
         elapsed = time.time() - start_time
 
         self.show_on_canvas(self.output_canvas, processed_rgb, "output")
@@ -223,28 +219,43 @@ class FaceProjectGUI:
         self.write_message(f"Bulk processing time: {elapsed:.2f} seconds")
         self.write_message("", "divider")
 
-    # PLACEHOLDERS
-    # replace these later
-    def process_single_image_placeholder(self, rgb_img):
-        """
-        temporary placeholder
-        """
-        processed = rgb_img.copy()
+    def process_single_image(self, rgb_img):
+        # question 2 - face detection
+        detected_img, faces = process_face_detection(rgb_img)
 
-        # example placeholder drawing
-        cv2.putText(
-            processed,
-            "Processed Output Placeholder",
-            (20, 40),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            1,
-            (255, 0, 0),
-            2
+        # question 3 - landmark detection
+        landmarks_list = detect_landmarks(rgb_img, faces)
+
+        # question 4 - alignment and display
+        aligned_list = detect_aligned(rgb_img, landmarks_list)
+
+        # only keep boxes where landmarks were valid
+        confirmed_faces = [item["face_box"] for item in landmarks_list]
+
+        processed_img = rgb_img.copy()
+
+        for (x, y, w, h) in confirmed_faces:
+            cv2.rectangle(
+                processed_img,
+                (x, y),
+                (x + w, y + h),
+                (0, 255, 0),
+                2
+            )
+
+        processed_img = draw_landmarks(processed_img, landmarks_list)
+
+        processed_img = draw_aligned(processed_img, aligned_list)
+
+        summary = (
+            f"Single image found {len(confirmed_faces)} confirmed face(s). "
+            f"Initial detections: {len(faces)}. "
+            f"Landmarks detected for {len(landmarks_list)} face(s)."
         )
 
-        summary = "Single image placeholder processing complete."
-        return processed, summary
+        return processed_img, summary
 
+    # PLACEHOLDERS
     def process_bulk_folder_placeholder(self, folder_path):
         """
         temporary placeholder
@@ -262,9 +273,3 @@ class FaceProjectGUI:
             f"Output folder: {processed_folder}"
         )
         return summary
-
-
-if __name__ == "__main__":
-    root = tk.Tk()
-    app = FaceProjectGUI(root)
-    root.mainloop()

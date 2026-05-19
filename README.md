@@ -18,3 +18,18 @@ CITS4402-Project/
 ├─ main.py                  # launches the GUI and connects all the modules
 ├─ README.md                # project setup and notes
 └─ requirements.txt         # python dependencies
+```
+## Setup
+Create and activate a virtual environment:
+```
+python -m venv .venv
+.\.venv\Scripts\activate
+```
+Install requirements:
+```
+pip install -r requirements.txt
+```
+Run from the project root folder:
+```
+python main.py
+```
