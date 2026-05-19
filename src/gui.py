@@ -6,6 +6,7 @@ from tkinter import filedialog, messagebox
 from PIL import Image, ImageTk
 
 from src.face_alignment import detect_aligned, draw_aligned
+from src.face_clustering import process_images_in_folder
 from src.face_detection import process_face_detection
 from src.facial_landmarks import detect_landmarks, draw_landmarks
 
@@ -32,7 +33,7 @@ class FaceProjectGUI:
         title_label = tk.Label(
             self.root,
             text="CITS4402 Project 2026 - Face Detection and Matching",
-            font=("Arial", 16, "bold")
+            font=("Arial", 16, "bold"),
         )
         title_label.pack(pady=10)
 
@@ -41,7 +42,9 @@ class FaceProjectGUI:
         image_frame.pack(pady=10)
 
         self.input_canvas = self.create_preview_panel(image_frame, "Input Image", 0)
-        self.output_canvas = self.create_preview_panel(image_frame, "Processed Output", 1)
+        self.output_canvas = self.create_preview_panel(
+            image_frame, "Processed Output", 1
+        )
 
         # button frame
         button_frame = tk.Frame(self.root)
@@ -51,7 +54,7 @@ class FaceProjectGUI:
             button_frame,
             text="Button A: Single Image",
             width=22,
-            command=self.load_single_image
+            command=self.load_single_image,
         )
         single_button.grid(row=0, column=0, padx=15)
 
@@ -59,15 +62,12 @@ class FaceProjectGUI:
             button_frame,
             text="Button B: Bulk Processing",
             width=22,
-            command=self.bulk_process_folder
+            command=self.bulk_process_folder,
         )
         bulk_button.grid(row=0, column=1, padx=15)
 
         clear_button = tk.Button(
-            button_frame,
-            text="Clear Display",
-            width=18,
-            command=self.clear_display
+            button_frame, text="Clear Display", width=18, command=self.clear_display
         )
         clear_button.grid(row=0, column=2, padx=15)
 
@@ -76,9 +76,7 @@ class FaceProjectGUI:
         message_frame.pack(fill="both", expand=True, padx=30, pady=20)
 
         result_heading = tk.Label(
-            message_frame,
-            text="Processing Log",
-            font=("Arial", 12, "bold")
+            message_frame, text="Processing Log", font=("Arial", 12, "bold")
         )
         result_heading.pack(anchor="w", pady=(0, 8))
 
@@ -94,7 +92,7 @@ class FaceProjectGUI:
             insertbackground="#1f2937",
             relief="flat",
             bd=0,
-            state="disabled"
+            state="disabled",
         )
         self.result_text.pack(fill="both", expand=True)
 
@@ -117,13 +115,15 @@ class FaceProjectGUI:
             height=CANVAS_HEIGHT,
             bg="lightgray",
             bd=2,
-            relief="sunken"
+            relief="sunken",
         )
         canvas.pack()
 
         return canvas
 
-    def prepare_image_for_canvas(self, img, max_width=CANVAS_WIDTH, max_height=CANVAS_HEIGHT):
+    def prepare_image_for_canvas(
+        self, img, max_width=CANVAS_WIDTH, max_height=CANVAS_HEIGHT
+    ):
         """Resize image to fit canvas while preserving aspect ratio"""
         h, w = img.shape[:2]
         scale = min(max_width / w, max_height / h)
@@ -152,17 +152,17 @@ class FaceProjectGUI:
 
     def write_message(self, message, level="info"):
         timestamp = time.strftime("%H:%M:%S")
-        prefix = {
-            "info": "INFO",
-            "success": "DONE",
-            "divider": "----"
-        }.get(level, "INFO")
+        prefix = {"info": "INFO", "success": "DONE", "divider": "----"}.get(
+            level, "INFO"
+        )
 
         self.result_text.config(state="normal")
         if level == "divider":
             self.result_text.insert("end", f"{'-' * 62}\n", "divider")
         else:
-            self.result_text.insert("end", f"[{timestamp}] {prefix}: {message}\n", level)
+            self.result_text.insert(
+                "end", f"[{timestamp}] {prefix}: {message}\n", level
+            )
         self.result_text.config(state="disabled")
         self.result_text.see("end")
 
@@ -177,7 +177,7 @@ class FaceProjectGUI:
     def load_single_image(self):
         file_path = filedialog.askopenfilename(
             title="Select an image",
-            filetypes=[("Image Files", "*.png *.jpg *.jpeg *.bmp")]
+            filetypes=[("Image Files", "*.png *.jpg *.jpeg *.bmp")],
         )
 
         if not file_path:
@@ -212,10 +212,21 @@ class FaceProjectGUI:
         self.write_message(f"Selected folder: {folder_path}")
 
         start_time = time.time()
-        summary_message = self.process_bulk_folder_placeholder(folder_path)
-        elapsed = time.time() - start_time
 
-        self.write_message(summary_message, "success")
+        try:
+            results = process_images_in_folder(folder_path)
+            summary_message = (
+                f"Total {results['images']} images processed in {results['time']:.2f} seconds. "
+                f"{results['faces']} faces detected corresponding to {results['identities']} unique identities."
+            )
+            self.write_message(summary_message, "success")
+        except Exception as exc:
+            error_message = f"Bulk processing failed: {exc}"
+            self.write_message(error_message, "info")
+            messagebox.showerror("Error", error_message)
+            return
+
+        elapsed = time.time() - start_time
         self.write_message(f"Bulk processing time: {elapsed:.2f} seconds")
         self.write_message("", "divider")
 
@@ -234,14 +245,8 @@ class FaceProjectGUI:
 
         processed_img = rgb_img.copy()
 
-        for (x, y, w, h) in confirmed_faces:
-            cv2.rectangle(
-                processed_img,
-                (x, y),
-                (x + w, y + h),
-                (0, 255, 0),
-                2
-            )
+        for x, y, w, h in confirmed_faces:
+            cv2.rectangle(processed_img, (x, y), (x + w, y + h), (0, 255, 0), 2)
 
         processed_img = draw_landmarks(processed_img, landmarks_list)
 
@@ -264,7 +269,8 @@ class FaceProjectGUI:
         os.makedirs(processed_folder, exist_ok=True)
 
         image_files = [
-            f for f in os.listdir(folder_path)
+            f
+            for f in os.listdir(folder_path)
             if f.lower().endswith((".png", ".jpg", ".jpeg", ".bmp"))
         ]
 
