@@ -21,13 +21,18 @@ import time
 from pathlib import Path
 from typing import List
 import numpy as np
-import face_recognition
 from sklearn.cluster import DBSCAN
 from sklearn.metrics import pairwise_distances
 
 from src.face_alignment import detect_aligned
 from src.face_detection import detect_faces
 from src.facial_landmarks import detect_landmarks
+
+from insightface.model_zoo import get_model
+
+recognition_model = get_model("buffalo_l/w600k_r50.onnx", download=True)
+
+recognition_model.prepare(ctx_id=0)
 
 
 def detect_and_align_faces(image_path: str) -> List[np.ndarray]:
@@ -49,19 +54,15 @@ def detect_and_align_faces(image_path: str) -> List[np.ndarray]:
     return aligned_faces
 
 
-def extract_face_embedding(face_img: np.ndarray) -> np.ndarray:
-    """
-    Extracts a 128D facial identity embedding using dlib.
-    """
+def extract_face_embedding(face_img):
 
-    face_uint8 = face_img.astype(np.uint8)
+    face = cv2.resize(face_img, (112, 112))
 
-    encodings = face_recognition.face_encodings(face_uint8)
+    embedding = recognition_model.get_feat(face).flatten()
 
-    if len(encodings) == 0:
-        return None
+    embedding /= np.linalg.norm(embedding)
 
-    return encodings[0]
+    return embedding
 
 
 def save_face_image(face: np.ndarray, path: Path):
@@ -151,11 +152,10 @@ def process_images_in_folder(folder_path: str):
         }
 
     embeddings = np.array(embeddings, dtype=np.float32)
-
+    # L2 normalize embeddings for better distance metric reliability
+    embeddings = embeddings / (np.linalg.norm(embeddings, axis=1, keepdims=True) + 1e-8)
     ### clustering using DBSCAN
-    clustering = DBSCAN(eps=0.5, min_samples=1, metric="euclidean").fit(embeddings)
-
-    labels = clustering.labels_
+    labels = DBSCAN(eps=1.15, min_samples=1, metric="euclidean").fit_predict(embeddings)
 
     unique_identities = len(set(labels))
 
