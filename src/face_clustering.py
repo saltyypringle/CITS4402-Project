@@ -1,20 +1,77 @@
+import os
 import cv2
 import shutil
 import time
+import zipfile
+import urllib.request
 from pathlib import Path
 from typing import List
+
 import numpy as np
 from sklearn.cluster import DBSCAN
-from sklearn.metrics import pairwise_distances
+
+from insightface.app import FaceAnalysis
 
 from src.face_alignment import detect_aligned
 from src.face_detection import detect_faces
 from src.facial_landmarks import detect_landmarks
 
-from insightface.app import FaceAnalysis
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(__file__))
+MODELS_DIR = os.path.join(PROJECT_ROOT, "models")
+
+ZIP_PATH = os.path.join(MODELS_DIR, "buffalo_l.zip")
+EXTRACT_DIR = os.path.join(MODELS_DIR, "buffalo_l")
+
+BUFFALO_URL = (
+    "https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_l.zip"
+)
 
 
-app = FaceAnalysis(name="buffalo_l")
+def download_file(url, dst_path):
+    """
+    Downloads the model zip file if it is missing.
+    """
+    os.makedirs(os.path.dirname(dst_path), exist_ok=True)
+
+    if os.path.exists(dst_path):
+        return
+
+    print("[INFO] Downloading buffalo_l.zip ...")
+    urllib.request.urlretrieve(url, dst_path)
+    print(f"[INFO] Download complete: {dst_path}")
+
+
+def ensure_buffalo_l_extracted():
+    """
+    Ensures the buffalo_l model folder is available locally.
+    Downloads and extracts the model only once.
+    """
+    os.makedirs(MODELS_DIR, exist_ok=True)
+
+    # if the zip is it's missing then download it
+    if not os.path.exists(ZIP_PATH):
+        download_file(BUFFALO_URL, ZIP_PATH)
+
+    # if it's already extracted then skip it
+    if os.path.exists(EXTRACT_DIR) and len(os.listdir(EXTRACT_DIR)) > 0:
+        return EXTRACT_DIR
+
+    # otherwise extract
+    print("[INFO] Extracting buffalo_l.zip ...")
+
+    os.makedirs(EXTRACT_DIR, exist_ok=True)
+
+    with zipfile.ZipFile(ZIP_PATH, "r") as zip_ref:
+        zip_ref.extractall(EXTRACT_DIR)
+
+    print(f"[INFO] Extraction complete: {EXTRACT_DIR}")
+
+    return EXTRACT_DIR
+
+ensure_buffalo_l_extracted()
+
+app = FaceAnalysis(name="buffalo_l", root=MODELS_DIR)
 app.prepare(ctx_id=-1)
 
 
@@ -72,7 +129,7 @@ def detect_and_align_faces(image_path: str) -> List[dict]:
     landmark_list = detect_landmarks(rgb_img, face_boxes)
     aligned_faces = detect_aligned(rgb_img, landmark_list)
 
-    # InsightFace is used for stronger identity embeddings from the original image
+    # insightface for stronger identity embeddings from the original image
     insight_faces = app.get(image_bgr)
 
     face_items = []
@@ -91,7 +148,7 @@ def detect_and_align_faces(image_path: str) -> List[dict]:
                 best_iou = iou
                 best_embedding = insight_face.normed_embedding.astype(np.float32)
 
-        # keep a low iou threshold because the two detectors might create slightly different boxes
+        # kep a low IoU threshold because the two detectors might create slightly different boxes
         if best_embedding is not None and best_iou > 0.15:
             face_items.append({
                 "face": aligned_face,
@@ -112,7 +169,7 @@ def extract_face_embedding(face_item):
     """
     embedding = face_item["embedding"]
 
-    # normalize again for cosine dbscan
+    # normalise again for cosine dbscan
     embedding = embedding / (np.linalg.norm(embedding) + 1e-8)
 
     return embedding
@@ -204,8 +261,10 @@ def process_images_in_folder(folder_path: str):
         }
 
     embeddings = np.array(embeddings, dtype=np.float32)
+
     # L2 normalize embeddings for better distance metric reliability
     embeddings = embeddings / (np.linalg.norm(embeddings, axis=1, keepdims=True) + 1e-8)
+
     ### clustering using DBSCAN
     labels = DBSCAN(eps=0.7, min_samples=1, metric="cosine").fit_predict(embeddings)
     unique_identities = len(set(labels))
@@ -214,13 +273,15 @@ def process_images_in_folder(folder_path: str):
     identity_counters = {}
 
     for i, (face, label) in enumerate(zip(faces, labels)):
-        if label not in identity_counters:
-            identity_counters[label] = 0
+        identity_number = int(label) + 1
 
-        identity_counters[label] += 1
-        face_num = identity_counters[label]
+        if identity_number not in identity_counters:
+            identity_counters[identity_number] = 0
 
-        filename = f"Identity_{label}_face_{face_num}.jpg"
+        identity_counters[identity_number] += 1
+        face_num = identity_counters[identity_number]
+
+        filename = f"Identity_{identity_number}_face_{face_num}.jpg"
         save_path = output_folder / filename
 
         # save image
