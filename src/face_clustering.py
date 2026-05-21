@@ -30,9 +30,8 @@ from src.facial_landmarks import detect_landmarks
 
 from insightface.model_zoo import get_model
 
-recognition_model = get_model("buffalo_l/w600k_r50.onnx", download=True)
-
-recognition_model.prepare(ctx_id=0)
+arcface_model = get_model("buffalo_l", download=True)
+arcface_model.prepare(ctx_id=-1)
 
 
 def detect_and_align_faces(image_path: str) -> List[np.ndarray]:
@@ -55,14 +54,27 @@ def detect_and_align_faces(image_path: str) -> List[np.ndarray]:
 
 
 def extract_face_embedding(face_img):
+    """
+    Extract ArcFace embedding using InsightFace.
 
-    face = cv2.resize(face_img, (112, 112))
+    Input: face_img: numpy array of aligned RGB face crop (125x125)
+    Returns: numpy array of 512-d normalized embedding)
+    """
+    try:
+        if face_img.ndim == 3 and face_img.shape[2] == 3:
+            face_img = face_img.astype(np.float32)
 
-    embedding = recognition_model.get_feat(face).flatten()
+        embedding = arcface_model.get_feat(face_img)
+        embedding = np.array(embedding).flatten().astype(np.float32)
 
-    embedding /= np.linalg.norm(embedding)
+        # L2 normalize for cosine dbscan
+        embedding = embedding / (np.linalg.norm(embedding) + 1e-8)
 
-    return embedding
+        return embedding
+
+    except Exception as e:
+        print(f"Embedding failed: {e}")
+        return None
 
 
 def save_face_image(face: np.ndarray, path: Path):
@@ -106,8 +118,7 @@ def process_images_in_folder(folder_path: str):
     Main function. It loads images then detects and aligns faces. Nect it extracts embeddings and
     clusters identities.
 
-    Input:
-        folder_path: Location of folder containing images
+    Input: folder_path: Location of folder containing images
     Returns: Summary stats
     """
     start_time = time.time()
@@ -155,8 +166,7 @@ def process_images_in_folder(folder_path: str):
     # L2 normalize embeddings for better distance metric reliability
     embeddings = embeddings / (np.linalg.norm(embeddings, axis=1, keepdims=True) + 1e-8)
     ### clustering using DBSCAN
-    labels = DBSCAN(eps=1.15, min_samples=1, metric="euclidean").fit_predict(embeddings)
-
+    labels = DBSCAN(eps=0.7, min_samples=1, metric="cosine").fit_predict(embeddings)
     unique_identities = len(set(labels))
 
     ### results
