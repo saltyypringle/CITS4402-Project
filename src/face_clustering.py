@@ -273,15 +273,13 @@ def process_images_in_folder(folder_path: str):
     identity_counters = {}
 
     for i, (face, label) in enumerate(zip(faces, labels)):
-        identity_number = int(label) + 1
+        if label not in identity_counters:
+            identity_counters[label] = 0
 
-        if identity_number not in identity_counters:
-            identity_counters[identity_number] = 0
+        identity_counters[label] += 1
+        face_num = identity_counters[label]
 
-        identity_counters[identity_number] += 1
-        face_num = identity_counters[identity_number]
-
-        filename = f"Identity_{identity_number}_face_{face_num}.jpg"
+        filename = f"Identity_{label}_face_{face_num}.jpg"
         save_path = output_folder / filename
 
         # save image
