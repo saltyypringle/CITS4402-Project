@@ -2,3 +2,6 @@ opencv-python
 numpy
 Pillow
 mediapipe==0.10.14
+scikit-learn
+insightface
+onnxruntime
