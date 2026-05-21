@@ -15,10 +15,69 @@
 # the folder so that results from two different runs of bulk processing do not mix.
 
 import os
+import zipfile
+import urllib.request
+from pathlib import Path
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(__file__))
+MODELS_DIR = os.path.join(PROJECT_ROOT, "models")
+
+ZIP_PATH = os.path.join(MODELS_DIR, "buffalo_l.zip")
+EXTRACT_DIR = os.path.join(MODELS_DIR, "buffalo_l")
+
+BUFFALO_URL = (
+    "https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_l.zip"
+)
+
+
+def download_file(url, dst_path):
+    """
+    Downloads the file from github to local path if it's missing.
+    """
+    os.makedirs(os.path.dirname(dst_path), exist_ok=True)
+
+    if os.path.exists(dst_path):
+        return
+
+    print(f"[INFO] Downloading buffalo_l.zip ...")
+
+    urllib.request.urlretrieve(url, dst_path)
+
+    print(f"[INFO] Download complete {dst_path}")
+
+
+def ensure_buffalo_l_extracted():
+    """
+    Ensures buffalo_l model is available locally.
+    Downloads + extracts only once.
+    """
+
+    os.makedirs(MODELS_DIR, exist_ok=True)
+
+    # if the zip is it's missing then download it
+    if not os.path.exists(ZIP_PATH):
+        download_file(BUFFALO_URL, ZIP_PATH)
+
+    # if it's already extracted then skip it
+    if os.path.exists(EXTRACT_DIR) and len(os.listdir(EXTRACT_DIR)) > 0:
+        return EXTRACT_DIR
+
+    # otherwise extract
+    print("[INFO] Extracting buffalo_l.zip ...")
+
+    os.makedirs(EXTRACT_DIR, exist_ok=True)
+
+    with zipfile.ZipFile(ZIP_PATH, "r") as zip_ref:
+        zip_ref.extractall(EXTRACT_DIR)
+
+    print(f"[INFO] Extraction complete {EXTRACT_DIR}")
+
+    return EXTRACT_DIR
+
+
 import cv2
 import shutil
 import time
-from pathlib import Path
 from typing import List
 import numpy as np
 from sklearn.cluster import DBSCAN
@@ -29,11 +88,12 @@ from src.face_detection import detect_faces
 from src.facial_landmarks import detect_landmarks
 
 from insightface.model_zoo import get_model
-from insightface.app import FaceAnalysis
 
-app = FaceAnalysis(name="buffalo_l")
+model_dir = ensure_buffalo_l_extracted()
 
-arcface_model = get_model("buffalo_l", download=True)
+model_path = os.path.join(model_dir, "w600k_r50.onnx")
+
+arcface_model = get_model(model_path, download=False)
 arcface_model.prepare(ctx_id=-1)
 
 
