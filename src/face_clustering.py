@@ -29,6 +29,9 @@ from src.face_detection import detect_faces
 from src.facial_landmarks import detect_landmarks
 
 from insightface.model_zoo import get_model
+from insightface.app import FaceAnalysis
+
+app = FaceAnalysis(name="buffalo_l")
 
 arcface_model = get_model("buffalo_l", download=True)
 arcface_model.prepare(ctx_id=-1)
