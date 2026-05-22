@@ -1,23 +1,21 @@
-# Identity clustering [20 + 10 marks]: Bulk process all images in the specified folder (Button B), extract
-# the detected faces from each image and cluster them to find the number of unique identities. For
-# example, your code processed 10 images and there were a total 24 faces detected but these 24 faces
-# belong to only 6 distinct people. Your code must:
-# a. Read images from one folder
-# b. Save the bulk processed images (item c below) to a new folder called “Processed_Images” at
-# the same location as the original folder containing the face images.
-# c. Bulk processed output images should be the cropped aligned images of size 125 x 125
-# (without landmarks). These images are to be saved with the filename format
-# “Identity_N_face_M.jpg” (Or any image format such as .png)
-# d. Display the clustering results as text on GUI e.g. “Total X images processed in S seconds. Y
-# faces detected corresponding to Z unique identities.”
-# e. If “Processed_Images” folder does not exist, your code should make a folder by this name. If
-# it exists, your code should delete all files inside that folder before saving the new results to
-# the folder so that results from two different runs of bulk processing do not mix.
-
 import os
+import cv2
+import shutil
+import time
 import zipfile
 import urllib.request
 from pathlib import Path
+from typing import List
+
+import numpy as np
+from sklearn.cluster import DBSCAN
+
+from insightface.app import FaceAnalysis
+
+from src.face_alignment import detect_aligned
+from src.face_detection import detect_faces
+from src.facial_landmarks import detect_landmarks
+
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(__file__))
 MODELS_DIR = os.path.join(PROJECT_ROOT, "models")
@@ -32,26 +30,23 @@ BUFFALO_URL = (
 
 def download_file(url, dst_path):
     """
-    Downloads the file from github to local path if it's missing.
+    Downloads the model zip file if it is missing.
     """
     os.makedirs(os.path.dirname(dst_path), exist_ok=True)
 
     if os.path.exists(dst_path):
         return
 
-    print(f"[INFO] Downloading buffalo_l.zip ...")
-
+    print("[INFO] Downloading buffalo_l.zip ...")
     urllib.request.urlretrieve(url, dst_path)
-
-    print(f"[INFO] Download complete {dst_path}")
+    print(f"[INFO] Download complete: {dst_path}")
 
 
 def ensure_buffalo_l_extracted():
     """
-    Ensures buffalo_l model is available locally.
-    Downloads + extracts only once.
+    Ensures the buffalo_l model folder is available locally.
+    Downloads and extracts the model only once.
     """
-
     os.makedirs(MODELS_DIR, exist_ok=True)
 
     # if the zip is it's missing then download it
@@ -70,74 +65,114 @@ def ensure_buffalo_l_extracted():
     with zipfile.ZipFile(ZIP_PATH, "r") as zip_ref:
         zip_ref.extractall(EXTRACT_DIR)
 
-    print(f"[INFO] Extraction complete {EXTRACT_DIR}")
+    print(f"[INFO] Extraction complete: {EXTRACT_DIR}")
 
     return EXTRACT_DIR
 
+ensure_buffalo_l_extracted()
 
-import cv2
-import shutil
-import time
-from typing import List
-import numpy as np
-from sklearn.cluster import DBSCAN
-from sklearn.metrics import pairwise_distances
-
-from src.face_alignment import detect_aligned
-from src.face_detection import detect_faces
-from src.facial_landmarks import detect_landmarks
-
-from insightface.model_zoo import get_model
-
-model_dir = ensure_buffalo_l_extracted()
-
-model_path = os.path.join(model_dir, "w600k_r50.onnx")
-
-arcface_model = get_model(model_path, download=False)
-arcface_model.prepare(ctx_id=-1)
+app = FaceAnalysis(name="buffalo_l", root=MODELS_DIR)
+app.prepare(ctx_id=-1)
 
 
-def detect_and_align_faces(image_path: str) -> List[np.ndarray]:
+def box_iou(box_a, box_b):
     """
-    Detects faces in an image, computes landmarks, and returns aligned face crops.
+    Calculates overlap between two face boxes.
+
+    Input:
+        box_a: Project face box in (x, y, w, h) format
+        box_b: InsightFace face box in (x1, y1, x2, y2) format
+    Returns:
+        IoU score between 0 and 1
+    """
+    ax, ay, aw, ah = box_a
+    ax2 = ax + aw
+    ay2 = ay + ah
+
+    bx1, by1, bx2, by2 = box_b
+
+    inter_x1 = max(ax, bx1)
+    inter_y1 = max(ay, by1)
+    inter_x2 = min(ax2, bx2)
+    inter_y2 = min(ay2, by2)
+
+    inter_w = max(0, inter_x2 - inter_x1)
+    inter_h = max(0, inter_y2 - inter_y1)
+
+    intersection = inter_w * inter_h
+    union = (aw * ah) + ((bx2 - bx1) * (by2 - by1)) - intersection
+
+    if union == 0:
+        return 0
+
+    return intersection / union
+
+
+def detect_and_align_faces(image_path: str) -> List[dict]:
+    """
+    Detects faces in an image, computes landmarks, and returns aligned face crops
+    with their corresponding InsightFace embeddings.
 
     Input: image path location
-    Returns: List of face images as numpy arrays (each 125x125x3)
+    Returns: List of dictionaries containing:
+        - face: aligned face image as numpy array, 125x125x3
+        - embedding: normalized identity embedding
     """
     image_bgr = cv2.imread(image_path)
     if image_bgr is None:
         return []
 
     rgb_img = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB)
+
+    # face detection, landmark detection, and alignment
     face_boxes = detect_faces(rgb_img, use_skin_filter=True)
     landmark_list = detect_landmarks(rgb_img, face_boxes)
     aligned_faces = detect_aligned(rgb_img, landmark_list)
 
-    return aligned_faces
+    # insightface for stronger identity embeddings from the original image
+    insight_faces = app.get(image_bgr)
+
+    face_items = []
+
+    for item, aligned_face in zip(landmark_list, aligned_faces):
+        project_box = item["face_box"]
+
+        best_embedding = None
+        best_iou = 0
+
+        for insight_face in insight_faces:
+            insight_box = insight_face.bbox.astype(int)
+            iou = box_iou(project_box, insight_box)
+
+            if iou > best_iou:
+                best_iou = iou
+                best_embedding = insight_face.normed_embedding.astype(np.float32)
+
+        # kep a low IoU threshold because the two detectors might create slightly different boxes
+        if best_embedding is not None and best_iou > 0.15:
+            face_items.append({
+                "face": aligned_face,
+                "embedding": best_embedding
+            })
+
+    return face_items
 
 
-def extract_face_embedding(face_img):
+def extract_face_embedding(face_item):
     """
-    Extract ArcFace embedding using InsightFace.
+    Extracts the embedding stored for a detected face.
 
-    Input: face_img: numpy array of aligned RGB face crop (125x125)
-    Returns: numpy array of 512-d normalized embedding)
+    Input:
+        face_item: dictionary returned by detect_and_align_faces()
+    Returns:
+        normalized embedding vector
     """
-    try:
-        if face_img.ndim == 3 and face_img.shape[2] == 3:
-            face_img = face_img.astype(np.float32)
+    embedding = face_item["embedding"]
 
-        embedding = arcface_model.get_feat(face_img)
-        embedding = np.array(embedding).flatten().astype(np.float32)
+    # normalise again for cosine dbscan
+    embedding = embedding / (np.linalg.norm(embedding) + 1e-8)
 
-        # L2 normalize for cosine dbscan
-        embedding = embedding / (np.linalg.norm(embedding) + 1e-8)
-
-        return embedding
-
-    except Exception as e:
-        print(f"Embedding failed: {e}")
-        return None
+    return embedding
 
 
 def save_face_image(face: np.ndarray, path: Path):
@@ -178,7 +213,7 @@ def prepare_output_folder(base_folder: Path) -> Path:
 
 def process_images_in_folder(folder_path: str):
     """
-    Main function. It loads images then detects and aligns faces. Nect it extracts embeddings and
+    Main function. It loads images then detects and aligns faces. Next it extracts embeddings and
     clusters identities.
 
     Input: folder_path: Location of folder containing images
@@ -192,7 +227,7 @@ def process_images_in_folder(folder_path: str):
     image_paths = [
         path
         for path in folder.iterdir()
-        if path.suffix.lower() in [".jpg", ".jpeg", ".png"]
+        if path.suffix.lower() in [".jpg", ".jpeg", ".png", ".bmp"]
     ]
 
     processed_faces = []
@@ -201,16 +236,16 @@ def process_images_in_folder(folder_path: str):
 
     ### extract the faces
     for img_idx, img_path in enumerate(image_paths):
-        aligned_faces = detect_and_align_faces(str(img_path))
+        face_items = detect_and_align_faces(str(img_path))
 
-        for face_idx, face in enumerate(aligned_faces):
-            embedding = extract_face_embedding(face)
+        for face_idx, face_item in enumerate(face_items):
+            embedding = extract_face_embedding(face_item)
 
             # skip if the encoding failed
             if embedding is None:
                 continue
 
-            processed_faces.append(face)
+            processed_faces.append(face_item["face"])
             embeddings.append(embedding)
             face_metadata.append((img_idx, face_idx))
 
@@ -226,8 +261,10 @@ def process_images_in_folder(folder_path: str):
         }
 
     embeddings = np.array(embeddings, dtype=np.float32)
+
     # L2 normalize embeddings for better distance metric reliability
     embeddings = embeddings / (np.linalg.norm(embeddings, axis=1, keepdims=True) + 1e-8)
+
     ### clustering using DBSCAN
     labels = DBSCAN(eps=0.7, min_samples=1, metric="cosine").fit_predict(embeddings)
     unique_identities = len(set(labels))
