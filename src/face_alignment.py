@@ -13,47 +13,22 @@ ALIGNED = {"landmarks": {
 }}
 
 
-def horizontal_angle(p1, p2):
-    return np.rad2deg(np.arctan2(*(np.array(p1) - np.array(p2))[::-1]))
-
-
-def rotate(p, origin=(0, 0), degrees=0):
-    angle = np.deg2rad(degrees)
-    R = np.array([[np.cos(angle), -np.sin(angle)],
-                  [np.sin(angle),  np.cos(angle)]])
-    o = np.atleast_2d(origin)
-    p = np.atleast_2d(p)
-    return np.squeeze((R @ (p.T-o.T) + o.T).T)
-
-
 def detect_aligned(rgb_img: MatLike, landmarks_list):
     all_aligned: list[MatLike] = []
 
     for i, lm_dict in enumerate(item["landmarks"] for item in landmarks_list):
         output = rgb_img.copy()
 
-        angle = horizontal_angle(lm_dict["left_eye"], lm_dict["right_eye"])
-        print(lm_dict)
-        print(angle)
-
-        M = cv2.getRotationMatrix2D(lm_dict["nose_tip"], angle, 1)
-        output = cv2.warpAffine(
-            output,
-            M,
-            output.shape[1::-1]
-        )
-
-        left_eye, right_eye = rotate((lm_dict["right_eye"], lm_dict["left_eye"]), lm_dict["nose_tip"], -angle)
         M = cv2.getAffineTransform(
             np.array([
-                left_eye,
-                right_eye,
-                (np.mean([left_eye, right_eye], axis=0)[0], lm_dict["nose_tip"][1])
+                lm_dict["right_eye"],
+                lm_dict["left_eye"],
+                lm_dict["nose_tip"]
             ], np.float32),
             np.array([
                 (40, 40),
                 (85, 40),
-                (62.5, 70)
+                (63, 70)
             ], np.float32)
         )
         output = cv2.warpAffine(
