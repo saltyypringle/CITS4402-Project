@@ -28,8 +28,7 @@ CORNER_SIZE = 125
 ALIGNED = {
     "landmarks": {"right_eye": (40, 40), "left_eye": (85, 40), "nose_tip": (63, 70)}
 }
-
-PROJECT_ROOT = os.path.dirname(os.path.dirname(__file__))
+PROJECT_ROOT = os.path.dirname(__file__)
 MODELS_DIR = os.path.join(PROJECT_ROOT, "models")
 
 ZIP_PATH = os.path.join(MODELS_DIR, "buffalo_l.zip")
@@ -85,7 +84,7 @@ def ensure_buffalo_l_extracted():
 
 ensure_buffalo_l_extracted()
 
-model_app = FaceAnalysis(name="buffalo_l", root=MODELS_DIR)
+model_app = FaceAnalysis(name="buffalo_l", root=PROJECT_ROOT)
 model_app.prepare(ctx_id=-1)
 
 
