@@ -24,5 +24,5 @@ pip install -r requirements.txt
 ```
 Run from the project root folder:
 ```
-python main.py
+python Buttigieg_Choudhury_Lim_Script.py
 ```
