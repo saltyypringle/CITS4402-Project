@@ -42,7 +42,7 @@ BUFFALO_URL = (
 ### ENSURE MODEL DOWNLOADED ###
 def download_file(url, dst_path):
     """
-    Downloads the model zip file if it is missing.
+    Downloads the model zip file if the models and it is missing.
     """
     os.makedirs(os.path.dirname(dst_path), exist_ok=True)
 
@@ -61,15 +61,14 @@ def ensure_buffalo_l_extracted():
     """
     os.makedirs(MODELS_DIR, exist_ok=True)
 
-    # if the zip is it's missing then download it
-    if not os.path.exists(ZIP_PATH):
-        download_file(BUFFALO_URL, ZIP_PATH)
-
-    # if it's already extracted then skip it
+    # if the extracted model folder already exists, skip download/extract
     if os.path.exists(EXTRACT_DIR) and len(os.listdir(EXTRACT_DIR)) > 0:
         return EXTRACT_DIR
 
-    # otherwise extract
+    # download only if the zip is missing
+    if not os.path.exists(ZIP_PATH):
+        download_file(BUFFALO_URL, ZIP_PATH)
+
     print("[INFO] Extracting buffalo_l.zip ...")
 
     os.makedirs(EXTRACT_DIR, exist_ok=True)
